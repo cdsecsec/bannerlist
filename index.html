@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>主視覺靈感牆 - 雲端同步版</title>
+    <style>
+        :root { --primary: #2563eb; --bg: #f8fafc; --text: #1e293b; }
+        body { font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; background: var(--bg); color: var(--text); padding: 40px 20px; }
+        .container { max-width: 800px; margin: auto; }
+        .header { text-align: center; margin-bottom: 30px; }
+        .status-tag { font-size: 12px; padding: 4px 8px; border-radius: 4px; background: #dcfce7; color: #166534; margin-bottom: 10px; display: inline-block; }
+        
+        .input-card { background: white; padding: 25px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 30px; }
+        .input-group { display: flex; gap: 12px; }
+        input { flex: 1; padding: 14px; border: 1px solid #e2e8f0; border-radius: 10px; outline: none; }
+        .btn-save { background: var(--primary); color: white; border: none; padding: 0 25px; border-radius: 10px; cursor: pointer; font-weight: 600; }
+        .btn-save:disabled { background: #94a3b8; }
+
+        .list-wrap { background: white; border-radius: 16px; overflow: hidden; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+        .list-header { background: #f1f5f9; padding: 15px 20px; font-weight: 700; color: #475569; display: flex; justify-content: space-between; }
+        ul { list-style: none; padding: 0; margin: 0; }
+        li { padding: 18px 20px; border-bottom: 1px solid #f1f5f9; display: flex; justify-content: space-between; align-items: center; }
+        .item-title { display: block; font-size: 17px; font-weight: 700; color: #1e293b; margin-bottom: 4px; }
+        .item-link { display: block; font-size: 12px; color: #94a3b8; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 500px; }
+        .btn-remove { color: #ef4444; background: none; border: none; cursor: pointer; font-size: 13px; }
+        
+        #loading { text-align: center; padding: 20px; color: #64748b; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="header">
+        <div class="status-tag">● 雲端同步中 (Google Sheets)</div>
+        <h1>🎨 主視覺靈感牆</h1>
+        <p>資料直接存入雲端試算表，換電腦自動同步</p>
+    </div>
+
+    <div class="input-card">
+        <div class="input-group">
+            <input type="text" id="url-input" placeholder="貼上網址 (如 Shutterstock 連結)...">
+            <button class="btn-save" id="add-btn">儲存至雲端</button>
+        </div>
+    </div>
+
+    <div class="list-wrap">
+        <div class="list-header"><span>收藏清單</span><span id="count-tag">讀取中...</span></div>
+        <div id="loading">載入雲端資料中...</div>
+        <ul id="main-list"></ul>
+    </div>
+</div>
+
+<script>
+    // 請在此處替換你的 Google Script 網址
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxHyGQPaNxbghZsipO2qTMX8u6Dg0BqSl9DiOe9uZCfPj0CQsmOerFfVkXdMbShrS1d/exec'; 
+
+    const urlInput = document.getElementById('url-input');
+    const addBtn = document.getElementById('add-btn');
+    const mainList = document.getElementById('main-list');
+    const countTag = document.getElementById('count-tag');
+    const loading = document.getElementById('loading');
+
+    let collection = [];
+
+    // 首字母大寫轉換
+    function toTitleCase(str) {
+        return str.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase());
+    }
+
+    // 解析網址名稱
+    function extractName(url) {
+        try {
+            const urlObj = new URL(url);
+            let segments = urlObj.pathname.split('/').filter(s => s.length > 0);
+            let rawName = segments[segments.length - 1] || urlObj.hostname;
+            rawName = rawName.replace(/-?\d+$/, '');
+            return toTitleCase(decodeURIComponent(rawName).replace(/[-_]/g, ' ')).trim();
+        } catch (e) { return "New Inspiration"; }
+    }
+
+    // 從雲端抓取資料
+    async function fetchData() {
+        loading.style.display = 'block';
+        try {
+            const response = await fetch(API_URL);
+            collection = await response.json();
+            render();
+        } catch (e) {
+            alert('無法連線至雲端資料庫');
+        } finally {
+            loading.style.display = 'none';
+        }
+    }
+
+    function render() {
+        mainList.innerHTML = '';
+        countTag.innerText = `共 ${collection.length} 筆`;
+        collection.forEach((item, index) => {
+            const li = document.createElement('li');
+            li.innerHTML = `
+                <div style="flex:1; overflow:hidden;">
+                    <span class="item-title">${item.title}</span>
+                    <a href="${item.url}" target="_blank" class="item-link">${item.url}</a>
+                </div>
+                <button class="btn-remove" onclick="deleteItem('${item.url}')">移除</button>
+            `;
+            mainList.appendChild(li);
+        });
+    }
+
+    // 新增至雲端
+    addBtn.addEventListener('click', async () => {
+        let val = urlInput.value.trim();
+        if (!val) return;
+        if (!/^https?:\/\//i.test(val)) val = 'https://' + val;
+
+        const title = extractName(val);
+        addBtn.disabled = true;
+        addBtn.innerText = '儲存中...';
+
+        await fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'add', title: title, url: val })
+        });
+
+        urlInput.value = '';
+        addBtn.disabled = false;
+        addBtn.innerText = '儲存至雲端';
+        fetchData(); // 重新整理列表
+    });
+
+    // 從雲端移除
+    window.deleteItem = async (url) => {
+        if (!confirm('確定從雲端移除？')) return;
+        await fetch(API_URL, {
+            method: 'POST',
+            body: JSON.stringify({ action: 'delete', url: url })
+        });
+        fetchData();
+    };
+
+    fetchData(); // 初始讀取
+</script>
+
+</body>
+</html>
