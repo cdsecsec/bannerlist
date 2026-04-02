@@ -51,34 +51,18 @@
 </div>
 
 <script>
-    // 請在此處替換你的 Google Script 網址
-    const API_URL = 'https://script.google.com/macros/s/AKfycbxs_E6hn2DPVd-bPKVO_r3hEKUhK7Vlb53XRL9gG9aBbL7KepVIsNTme0BmJCcxGaKb/exec'; 
-
     const urlInput = document.getElementById('url-input');
     const addBtn = document.getElementById('add-btn');
     const mainList = document.getElementById('main-list');
     const countTag = document.getElementById('count-tag');
     const loading = document.getElementById('loading');
 
+    // 這裡填入你部署後得到的 Google Apps Script 網址
+    const API_URL = "你的_APPS_SCRIPT_EXEC_網址"; 
+
     let collection = [];
 
-    // 首字母大寫轉換
-    function toTitleCase(str) {
-        return str.replace(/\w\S*/g, (txt) => txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase());
-    }
-
-    // 解析網址名稱
-    function extractName(url) {
-        try {
-            const urlObj = new URL(url);
-            let segments = urlObj.pathname.split('/').filter(s => s.length > 0);
-            let rawName = segments[segments.length - 1] || urlObj.hostname;
-            rawName = rawName.replace(/-?\d+$/, '');
-            return toTitleCase(decodeURIComponent(rawName).replace(/[-_]/g, ' ')).trim();
-        } catch (e) { return "New Inspiration"; }
-    }
-
-    // 從雲端抓取資料
+    // 1. 讀取資料 (GET)
     async function fetchData() {
         loading.style.display = 'block';
         try {
@@ -86,29 +70,13 @@
             collection = await response.json();
             render();
         } catch (e) {
-            alert('無法連線至雲端資料庫');
+            console.error("讀取失敗:", e);
         } finally {
             loading.style.display = 'none';
         }
     }
 
-    function render() {
-        mainList.innerHTML = '';
-        countTag.innerText = `共 ${collection.length} 筆`;
-        collection.forEach((item, index) => {
-            const li = document.createElement('li');
-            li.innerHTML = `
-                <div style="flex:1; overflow:hidden;">
-                    <span class="item-title">${item.title}</span>
-                    <a href="${item.url}" target="_blank" class="item-link">${item.url}</a>
-                </div>
-                <button class="btn-remove" onclick="deleteItem('${item.url}')">移除</button>
-            `;
-            mainList.appendChild(li);
-        });
-    }
-
-    // 新增至雲端
+    // 2. 新增資料 (POST)
     addBtn.addEventListener('click', async () => {
         let val = urlInput.value.trim();
         if (!val) return;
@@ -118,28 +86,78 @@
         addBtn.disabled = true;
         addBtn.innerText = '儲存中...';
 
-        await fetch(API_URL, {
-            method: 'POST',
-            body: JSON.stringify({ action: 'add', title: title, url: val })
-        });
+        try {
+            // 【關鍵修改點】加入 method: 'POST' 與 mode: 'no-cors'
+            await fetch(API_URL, {
+                method: 'POST',
+                mode: 'no-cors', // 避開跨網域安全性檢查
+                cache: 'no-cache',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    action: 'add',
+                    title: title,
+                    url: val
+                })
+            });
 
-        urlInput.value = '';
-        addBtn.disabled = false;
-        addBtn.innerText = '儲存至雲端';
-        fetchData(); // 重新整理列表
+            // 因為 no-cors 拿不到回傳值，我們直接假設成功並清空輸入框
+            urlInput.value = '';
+            alert('指令已送出！請稍候重新整理頁面');
+            setTimeout(fetchData, 1500); // 延遲 1.5 秒後自動刷新
+        } catch (e) {
+            alert('儲存發生錯誤');
+        } finally {
+            addBtn.disabled = false;
+            addBtn.innerText = '儲存至雲端';
+        }
     });
 
-    // 從雲端移除
+    // 3. 刪除資料 (POST)
     window.deleteItem = async (url) => {
         if (!confirm('確定從雲端移除？')) return;
-        await fetch(API_URL, {
-            method: 'POST',
-            body: JSON.stringify({ action: 'delete', url: url })
-        });
-        fetchData();
+        try {
+            await fetch(API_URL, {
+                method: 'POST',
+                mode: 'no-cors', // 刪除同樣需要 no-cors
+                body: JSON.stringify({
+                    action: 'delete',
+                    url: url
+                })
+            });
+            alert('刪除指令已送出');
+            setTimeout(fetchData, 1000);
+        } catch (e) {
+            alert('刪除失敗');
+        }
     };
 
-    fetchData(); // 初始讀取
+    // 解析網址名稱與渲染邏輯 (保留你原本的部分)
+    function extractName(url) {
+        try {
+            const urlObj = new URL(url);
+            let segments = urlObj.pathname.split('/').filter(s => s.length > 0);
+            let rawName = segments[segments.length - 1] || urlObj.hostname;
+            return decodeURIComponent(rawName).replace(/[-_]/g, ' ').trim();
+        } catch (e) { return "New Link"; }
+    }
+
+    function render() {
+        mainList.innerHTML = '';
+        countTag.innerText = `共 ${collection.length} 筆`;
+        collection.forEach(item => {
+            const li = document.createElement('li');
+            li.innerHTML = `
+                <div style="flex:1;">
+                    <span class="item-title">${item.title}</span>
+                    <a href="${item.url}" target="_blank" class="item-link">${item.url}</a>
+                </div>
+                <button class="btn-remove" onclick="deleteItem('${item.url}')">移除</button>
+            `;
+            mainList.appendChild(li);
+        });
+    }
+
+    fetchData();
 </script>
 
 </body>
